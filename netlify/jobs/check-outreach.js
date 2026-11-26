@@ -5,7 +5,7 @@
 const { createClient } = require('@supabase/supabase-js');
 const { ping, pingConfirmed, runPool } = require('../lib/ping');
 
-const MAX_SITES_PER_RUN = Number(process.env.OUTREACH_MAX_SITES || 3000);
+const MAX_SITES_PER_RUN = Number(process.env.OUTREACH_MAX_SITES || 6000);
 const DEADLINE_MS = Number(process.env.OUTREACH_DEADLINE_MS || 240000);
 const CONCURRENCY = Number(process.env.OUTREACH_CONCURRENCY || 40);
 
@@ -15,12 +15,22 @@ exports.handler = async function () {
     process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SUPABASE_SECRET_KEY
   );
 
-  const { data: sites, error } = await sb
-    .from('outreach_sites')
-    .select('id, domain, url, last_status, checks_total, checks_up, suspect_since')
-    .eq('is_active', true)
-    .order('last_checked_at', { ascending: true, nullsFirst: true })
-    .limit(MAX_SITES_PER_RUN);
+  // Supabase returns at most 1000 rows per request — read page by page.
+  let sites = [];
+  let error = null;
+  for (let from = 0; from < MAX_SITES_PER_RUN; from += 1000) {
+    const to = Math.min(from + 999, MAX_SITES_PER_RUN - 1);
+    const page = await sb
+      .from('outreach_sites')
+      .select('id, domain, url, last_status, checks_total, checks_up, suspect_since')
+      .eq('is_active', true)
+      .order('last_checked_at', { ascending: true, nullsFirst: true })
+      .order('id')
+      .range(from, to);
+    if (page.error) { error = page.error; break; }
+    sites = sites.concat(page.data || []);
+    if (!page.data || page.data.length < to - from + 1) break;
+  }
 
   if (error) {
     console.error('[outreach] fetch failed:', error.message);
