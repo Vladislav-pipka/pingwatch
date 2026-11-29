@@ -1,0 +1,43 @@
+name: Outreach report
+
+# Admin helper: prints an ENCRYPTED list of recent outages (logs of a public repo are public),
+# or marks sites as contacted. Started manually / via API.
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'report or mark'
+        default: 'report'
+      pubkey:
+        description: 'RSA public key (PEM, \n-escaped) used to encrypt the report'
+        default: ''
+      since:
+        description: 'ISO date: outages since'
+        default: ''
+      ids:
+        description: 'mark mode: comma-separated site ids'
+        default: ''
+      stage:
+        description: 'mark mode: new stage'
+        default: 'contacted'
+
+jobs:
+  run:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --omit=dev
+      - run: node scripts/outreach-report.js
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SECRET_KEY: ${{ secrets.SUPABASE_SECRET_KEY }}
+          REPORT_MODE: ${{ inputs.mode }}
+          REPORT_PUBKEY: ${{ inputs.pubkey }}
+          REPORT_SINCE: ${{ inputs.since }}
+          REPORT_IDS: ${{ inputs.ids }}
+          REPORT_STAGE: ${{ inputs.stage }}
